@@ -2,6 +2,8 @@
 
 Install with Node.js 20 or newer; Go is not required. The npm package includes native MCP binaries for Windows, Linux and macOS, on x64 and ARM64, plus the RomiMail operator Skill.
 
+The package payload does not include deployment mail, databases, credentials or customer configuration. Public npm metadata for v0.1.0 includes the publisher account and account email; GitHub exposes commit attribution. See [release contents and data boundary](https://github.com/Enterprise-Self-Hosted-Mail/mail-server-releases/blob/main/docs/RELEASE-CONTENTS.md). This source README can be updated; the already published 0.1.0 tarball remains immutable.
+
 ```sh
 npm install -g romimail-ops
 romimail-ops setup --server https://mail.example.com

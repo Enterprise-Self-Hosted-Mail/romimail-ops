@@ -2,6 +2,8 @@
 
 This directory owns the Go MCP client and its npm distribution. The agent Skill is maintained at `.agents/skills/romimail-ops/SKILL.md` in the private workspace and exported as `skills/romimail-ops/SKILL.md` in the public repository.
 
+The [published v0.1.0 assets](https://github.com/Enterprise-Self-Hosted-Mail/romimail-ops/releases/tag/v0.1.0) include the npm tarball, standalone Skill ZIP and checksums. Package contents exclude deployment data and credentials. Public npm metadata includes the publisher account and account email; GitHub also exposes commit attribution. This is not an anonymous release. See the [audited release contents](https://github.com/Enterprise-Self-Hosted-Mail/mail-server-releases/blob/main/docs/RELEASE-CONTENTS.md).
+
 The public repository contains only this operator client, npm command wrapper, Skill, tests and release tooling. It does not contain the private RomiMail server, deployment data, credentials or source Git history.
 
 ## Install
