@@ -1,0 +1,7 @@
+node_modules/
+npm/native/
+npm/skills/
+*.tgz
+*.exe
+*.log
+.release/

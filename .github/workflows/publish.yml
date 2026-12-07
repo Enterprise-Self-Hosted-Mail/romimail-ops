@@ -1,0 +1,64 @@
+name: Publish RomiMail MCP and Skill
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: operator-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+  publish:
+    needs: windows-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: npm/package-lock.json
+      - run: go test ./...
+      - run: npm ci && npm run build && npm test
+        working-directory: npm
+      - name: Require version tag and build release files
+        shell: bash
+        run: |
+          version="$(node -p 'JSON.parse(require("fs").readFileSync("npm/package.json")).version')"
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          mkdir .release
+          (cd npm && npm pack --pack-destination ../.release)
+          (cd skills && zip -qr ../.release/romimail-ops-skill.zip romimail-ops)
+          (cd .release && sha256sum -- *.tgz *.zip > SHA256SUMS)
+      - name: Publish npm package through trusted publishing
+        shell: bash
+        run: |
+          version="$(node -p 'JSON.parse(require("fs").readFileSync("npm/package.json")).version')"
+          if npm view "romimail-ops@$version" version >/dev/null 2>&1; then
+            echo "Version $version is already published; preserving the immutable npm package."
+            rm -- .release/romimail-ops-*.tgz
+            npm pack "romimail-ops@$version" --ignore-scripts --pack-destination .release
+            (cd .release && sha256sum -- *.tgz *.zip > SHA256SUMS)
+          else
+            npm publish .release/romimail-ops-*.tgz --access public --provenance
+          fi
+      - name: Publish matching public release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" .release/*.tgz .release/*.zip .release/SHA256SUMS --verify-tag --generate-notes
