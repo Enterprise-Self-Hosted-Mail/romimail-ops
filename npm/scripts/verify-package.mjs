@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativeBinary, targets } from '../bin/romimail-ops.mjs';
 
+if (process.platform === 'win32') throw new Error('Create the distribution tarball on Linux/macOS (WSL is supported) to preserve Unix executable permissions. Publishing that tarball from Windows is supported.');
+
 for (const target of targets) {
   const [platform, arch] = target.split('-');
   nativeBinary(platform, arch);

@@ -15,7 +15,7 @@ Use your own server origin. This registers a version-pinned stdio MCP with Codex
 
 ## Build and publish
 
-Use the Go version declared in go.mod and Node.js 22.14 or newer for publishing:
+Use the Go version declared in go.mod and Node.js 22.14 or newer for publishing. Create the tarball on Linux/macOS or WSL so its Unix binaries retain executable permission. Windows can publish the completed tarball:
 
 ```sh
 go test ./...
