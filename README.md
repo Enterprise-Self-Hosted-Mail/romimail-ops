@@ -30,4 +30,6 @@ Build creates six binaries and a SHA-256 manifest, and copies the canonical Skil
 
 The public repository's `publish.yml` workflow builds/tests on version tags, publishes the npm package through npm trusted publishing, and attaches the npm tarball, standalone Skill ZIP and checksums to the matching GitHub Release. Configure npm's trusted publisher for owner `Enterprise-Self-Hosted-Mail`, repository `romimail-ops`, workflow `publish.yml`, with publish permission. No long-lived npm token needs to be copied into GitHub.
 
+In the private server workspace, `scripts/enterprise/export-ops.mjs` exports an explicit client-only file allowlist. The `publish-ops.yml` workflow syncs these files to the public repository when the client or Skill changes on main, using the private repository secret `OPS_PUBLIC_TOKEN` (or the existing `RELEASE_TOKEN` when permitted). Scope it to this public repository with Contents and Workflows read/write access. It creates the package version tag once the initial npm publication is available. Bump npm/package.json and keep its lockfile in sync for the next public release; private server source and Git history are never mirrored.
+
 Windows runtime tests run separately. Linux and Windows are tested locally during publication; macOS/ARM64 binaries are cross-compiled and need their own real-machine runtime acceptance.

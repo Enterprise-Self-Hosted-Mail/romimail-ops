@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config, installSkill, origin, parse, skillLocation } from '../bin/romimail-ops.mjs';
+const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 test('only accepts an HTTPS origin without embedded credentials or extra URL components', () => {
   assert.equal(origin('https://mail.example.invalid:8443/'), 'https://mail.example.invalid:8443');
@@ -15,7 +16,7 @@ test('only accepts an HTTPS origin without embedded credentials or extra URL com
 test('client configuration pins package version and has no OAuth token', () => {
   const entry = config('https://mail.example.invalid').mcpServers['romimail-ops'];
   assert.equal(entry.command, 'npx');
-  assert.deepEqual(entry.args.slice(0, 3), ['--yes', '--package', 'romimail-ops@0.1.0']);
+  assert.deepEqual(entry.args.slice(0, 3), ['--yes', '--package', `romimail-ops@${version}`]);
   assert.equal(entry.args.at(-1), 'https://mail.example.invalid');
   assert.ok(!('env' in entry));
   assert.throws(() => parse(['mcp','--server','a','--server','b']));
