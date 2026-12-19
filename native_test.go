@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -9,7 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
-	"strings"
+	"reflect"
 	"testing"
 	"time"
 
@@ -48,15 +49,16 @@ func TestLocalRomiMailConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	call := func() *mcp.CallToolResult {
-		r, e := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_delivery_status", Arguments: object{"queue_id": "0"}})
-		if e != nil {
-			t.Fatal(e)
-		}
-		return r
-	}
 	result := make(chan *mcp.CallToolResult, 1)
-	go func() { result <- call() }()
+	callErr := make(chan error, 1)
+	go func() {
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_delivery_status", Arguments: object{"queue_id": "0"}})
+		if err != nil {
+			callErr <- err
+			return
+		}
+		result <- r
+	}()
 	var code string
 	select {
 	case link := <-links:
@@ -65,37 +67,83 @@ func TestLocalRomiMailConsent(t *testing.T) {
 			t.Fatal(err)
 		}
 		code = u.Query().Get("code")
+		if code == "" {
+			t.Fatal("missing device code")
+		}
+	case err := <-callErr:
+		t.Fatal(err)
+	case <-result:
+		t.Fatal("tool finished before authorization")
 	case <-ctx.Done():
 		t.Fatal("no authorization link")
 	}
-	body, _ := json.Marshal(object{"type": "authDevice", "code": code, "selectedScopes": []string{"romimail.delivery.summary"}, "consent": true, "accountName": os.Getenv("ROMIMAIL_MCP_TEST_USER"), "accountSecret": os.Getenv("ROMIMAIL_MCP_TEST_SECRET")})
-	response, err := httpClient.Post(proxy.URL+"/api/auth", "application/json", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
+	postAuth := func(input object, want string) object {
+		t.Helper()
+		body, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, proxy.URL+"/api/v1/auth", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		response, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var reply apiResponse
+		if err := json.NewDecoder(response.Body).Decode(&reply); err != nil || response.StatusCode != http.StatusOK || !reply.succeeded(response.StatusCode) || reply.Data.Result["type"] != want {
+			t.Fatalf("fixture expected %s (HTTP %d)", want, response.StatusCode)
+		}
+		return reply.Data.Result
 	}
-	var approved struct{ Type string }
-	err = json.NewDecoder(response.Body).Decode(&approved)
-	response.Body.Close()
-	if err != nil || approved.Type != "verified" {
-		t.Fatal("fixture login failed")
+	const scope = "romimail.delivery.summary"
+	challenge := postAuth(object{
+		"type": "authDevice", "code": code,
+		"accountName": os.Getenv("ROMIMAIL_MCP_TEST_USER"), "accountSecret": os.Getenv("ROMIMAIL_MCP_TEST_SECRET"),
+	}, "consentRequired")
+	proof, ok := challenge["token"].(string)
+	if !ok || proof == "" {
+		t.Fatal("missing consent token")
 	}
+	postAuth(object{
+		"type": "authDeviceConsent", "token": proof, "code": code,
+		"consent": true, "selectedScopes": []string{scope},
+	}, "verified")
 	select {
+	case err := <-callErr:
+		t.Fatal(err)
 	case r := <-result:
-		if r.IsError {
+		if r == nil || r.IsError || len(r.Content) != 1 {
 			t.Fatal("original MCP request failed after approval")
 		}
-		payload := r.Content[0].(*mcp.TextContent).Text
-		if strings.Contains(payload, "recipients") || !strings.Contains(payload, "eventsScanned") {
-			t.Fatal("unexpected delivery projection")
+		text, ok := r.Content[0].(*mcp.TextContent)
+		// Normalize the SDK's json.Number values before comparing the two encodings.
+		data, err := json.Marshal(r.StructuredContent)
+		var summary, structured object
+		if !ok || err != nil || json.Unmarshal([]byte(text.Text), &summary) != nil ||
+			json.Unmarshal(data, &structured) != nil || !reflect.DeepEqual(summary, structured) {
+			t.Fatal("delivery text and structured content must match")
+		}
+		// The summary grant adds only state and eventsScanned to the common fields.
+		state, hasState := summary["state"].(string)
+		scanned, hasCount := summary["eventsScanned"].(float64)
+		_, hasTruncated := summary["truncated"].(bool)
+		_, hasLimitations := summary["limitations"].([]any)
+		if len(summary) != 5 || summary["queueId"] != "0" || !hasState || state == "" ||
+			!hasCount || scanned < 0 || scanned != float64(int(scanned)) || !hasTruncated || !hasLimitations {
+			t.Fatal("unexpected delivery summary projection")
 		}
 	case <-ctx.Done():
 		t.Fatal("original request timed out")
 	}
 	err = l.withStore(ctx, func(s *session) error {
-		if s.Scope != "romimail.delivery.summary" {
+		if s.Scope != scope {
 			t.Fatal("persisted scope differs from selection")
 		}
-		req, _ := http.NewRequestWithContext(ctx, "GET", proxy.URL+"/api/romimail/alerts/status", nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", proxy.URL+"/api/v1/mcp/alerts", nil)
 		req.Header.Set("Authorization", "Bearer "+s.Access)
 		resp, err := httpClient.Do(req)
 		if err != nil {

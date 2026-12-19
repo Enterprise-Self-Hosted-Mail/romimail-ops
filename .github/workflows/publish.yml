@@ -21,7 +21,7 @@ jobs:
     needs: windows-test
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -37,34 +37,15 @@ jobs:
       - run: go test ./...
       - run: npm ci && npm run build && npm test
         working-directory: npm
-      - name: Require version tag and build release files
+      - name: Check release tag and publish to npm with provenance
+        working-directory: npm
         shell: bash
         run: |
-          version="$(node -p 'JSON.parse(require("fs").readFileSync("npm/package.json")).version')"
+          version="$(node -p "require('./package.json').version")"
           test "$GITHUB_REF" = "refs/tags/v$version"
-          mkdir .release
-          (cd npm && npm pack --pack-destination ../.release)
-          (cd skills && zip -qr ../.release/romimail-ops-skill.zip romimail-ops)
-          (cd .release && sha256sum -- *.tgz *.zip > SHA256SUMS)
-      - name: Publish npm package through trusted publishing
-        shell: bash
-        run: |
-          version="$(node -p 'JSON.parse(require("fs").readFileSync("npm/package.json")).version')"
+          npm pack --pack-destination "$RUNNER_TEMP"
           if npm view "romimail-ops@$version" version >/dev/null 2>&1; then
-            echo "Version $version is already published; preserving the immutable npm package."
-            rm -- .release/romimail-ops-*.tgz
-            npm pack "romimail-ops@$version" --ignore-scripts --pack-destination .release
-            (cd .release && sha256sum -- *.tgz *.zip > SHA256SUMS)
+            echo "Preserving existing npm version $version."
           else
-            npm publish .release/romimail-ops-*.tgz --access public --provenance
-          fi
-      - name: Publish matching public release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo 'The matching release already exists; preserving published assets.'
-          else
-            gh release create "$GITHUB_REF_NAME" .release/*.tgz .release/*.zip .release/SHA256SUMS --verify-tag --generate-notes
+            npm publish "$RUNNER_TEMP/romimail-ops-$version.tgz" --access public --provenance
           fi

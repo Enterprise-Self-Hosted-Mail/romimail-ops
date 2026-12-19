@@ -5,6 +5,7 @@ package main
 import (
 	"os/exec"
 	"runtime"
+	"time"
 )
 
 func openBrowser(link string) error {
@@ -16,6 +17,14 @@ func openBrowser(link string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	// Desktop launchers can start successfully but immediately reject the
+	// request (e.g. no graphical session). Some stay alive with the browser.
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(time.Second):
+		return nil
+	}
 }

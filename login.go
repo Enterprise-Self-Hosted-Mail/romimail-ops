@@ -22,14 +22,6 @@ import (
 
 const clientID = "romimail-ops"
 
-var scopesByPath = map[string]string{
-	"/api/romimail/capabilities":      "romimail.identity",
-	"/api/romimail/deployment/health": "romimail.health",
-	"/api/romimax/delivery-status":    "romimail.delivery",
-	"/api/romimax/metrics":            "romimail.metrics",
-	"/api/romimail/alerts/status":     "romimail.alerts",
-}
-
 type oauthReply struct {
 	Access   string `json:"access_token"`
 	Refresh  string `json:"refresh_token"`
@@ -51,6 +43,7 @@ type login struct {
 	origin      string
 	client      *http.Client
 	mu          sync.Mutex
+	starting    chan struct{}
 	pending     *deviceLogin
 }
 
@@ -91,6 +84,22 @@ func (l *login) post(ctx context.Context, path string, form url.Values) (oauthRe
 	return result, nil
 }
 
+// All origins share one in-process keyring provider. Protect provider calls
+// separately from the per-origin file lock, without holding this mutex over HTTP.
+var keyringMu sync.Mutex
+
+func (l *login) readCredential() (string, error) {
+	keyringMu.Lock()
+	defer keyringMu.Unlock()
+	return keyring.Get(clientID, l.origin)
+}
+
+func (l *login) writeCredential(data string) error {
+	keyringMu.Lock()
+	defer keyringMu.Unlock()
+	return keyring.Set(clientID, l.origin, data)
+}
+
 // Serialize refresh rotation across Codex processes sharing the same OS credential.
 func (l *login) withStore(ctx context.Context, fn func(*session) error) error {
 	dir, err := os.UserCacheDir()
@@ -110,7 +119,7 @@ func (l *login) withStore(ctx context.Context, fn func(*session) error) error {
 		return errors.New("credential store busy")
 	}
 	defer lock.Unlock()
-	raw, err := keyring.Get(clientID, l.origin)
+	raw, err := l.readCredential()
 	var s session
 	if err == nil {
 		if err = json.Unmarshal([]byte(raw), &s); err != nil {
@@ -125,7 +134,7 @@ func (l *login) withStore(ctx context.Context, fn func(*session) error) error {
 	}
 	if before != s {
 		data, _ := json.Marshal(s)
-		return keyring.Set(clientID, l.origin, string(data))
+		return l.writeCredential(string(data))
 	}
 	return nil
 }
@@ -175,13 +184,7 @@ func (l *login) token(ctx context.Context, path string) (string, error) {
 	if err != nil || access != "" {
 		return access, err
 	}
-	l.mu.Lock()
-	flow := l.pending
-	var launchErr error
-	if flow == nil {
-		flow, launchErr = l.startDevice(ctx)
-	}
-	l.mu.Unlock()
+	flow, launchErr := l.device(ctx)
 	if launchErr != nil {
 		return "", launchErr
 	}
@@ -199,19 +202,44 @@ func (l *login) token(ctx context.Context, path string) (string, error) {
 	}
 }
 
-// Called with mu held so concurrent tool calls share the same browser and decision.
-func (l *login) startDevice(ctx context.Context) (*deviceLogin, error) {
+// Waiters can cancel while a single caller requests the device challenge.
+// A failed start leaves the next live caller free to try with its own context.
+func (l *login) device(ctx context.Context) (*deviceLogin, error) {
+	for {
+		l.mu.Lock()
+		if flow := l.pending; flow != nil {
+			l.mu.Unlock()
+			return flow, nil
+		}
+		if l.starting == nil {
+			l.starting = make(chan struct{})
+			l.mu.Unlock()
+			break
+		}
+		starting := l.starting
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-starting:
+		}
+	}
 	r, err := l.post(ctx, "/auth/device", url.Values{"scope": {"romimail.identity.tenant romimail.identity.actions romimail.health.status romimail.health.timing romimail.delivery.summary romimail.delivery.recipients romimail.delivery.evidence romimail.metrics.counts romimail.metrics.latency romimail.metrics.quality romimail.alerts.worker romimail.alerts.counts romimail.alerts.transport"}})
+	if err == nil && (r.Error != "" || r.Code == "" || r.Device == "" || r.Expires <= 0) {
+		err = fmt.Errorf("RomiMail device login unavailable (%s)", r.Error)
+	}
+	l.mu.Lock()
+	close(l.starting)
+	l.starting = nil
 	if err != nil {
+		l.mu.Unlock()
 		return nil, err
 	}
-	if r.Error != "" || r.Code == "" || r.Device == "" || r.Expires <= 0 {
-		return nil, fmt.Errorf("RomiMail device login unavailable (%s)", r.Error)
-	}
-	link := l.origin + "/device/?code=" + url.QueryEscape(r.Code)
 	flow := &deviceLogin{done: make(chan struct{})}
 	l.pending = flow
+	l.mu.Unlock()
 	go l.poll(r, flow)
+	link := l.origin + "/device/?code=" + url.QueryEscape(r.Code)
 	if l.openBrowser == nil || l.openBrowser(link) != nil {
 		return flow, fmt.Errorf("Open %s to authorize RomiMail MCP", link)
 	}
@@ -221,7 +249,8 @@ func (l *login) startDevice(ctx context.Context) (*deviceLogin, error) {
 func (l *login) poll(device oauthReply, flow *deviceLogin) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(min(device.Expires, 3600))*time.Second)
 	defer cancel()
-	interval := time.Duration(max(device.Interval, 1)) * time.Second
+	// Bound seconds before converting to nanoseconds to avoid overflow.
+	interval := time.Duration(min(max(device.Interval, 1), 3600)) * time.Second
 	var failure error
 	defer func() {
 		l.mu.Lock()

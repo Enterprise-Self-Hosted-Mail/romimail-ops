@@ -1,6 +1,6 @@
 {
   "name": "romimail-ops",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "RomiMail MCP operator tools and agent skill installer",
   "type": "module",
   "bin": { "romimail-ops": "bin/romimail-ops.mjs" },

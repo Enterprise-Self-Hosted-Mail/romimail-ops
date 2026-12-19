@@ -45,7 +45,7 @@ export function skillLocation(client = 'codex', home = os.homedir(), env = proce
   throw new Error('--client must be codex or claude');
 }
 
-export function installSkill(client, { force = false, home, env } = {}) {
+function prepareSkill(client, { force = false, home, env } = {}) {
   const directory = skillLocation(client, home, env);
   const target = path.join(directory, 'SKILL.md');
   for (const candidate of [directory, target]) {
@@ -54,9 +54,15 @@ export function installSkill(client, { force = false, home, env } = {}) {
   }
   const bytes = fs.readFileSync(path.join(root, 'skills', 'romimail-ops', 'SKILL.md'));
   if (fs.existsSync(target)) {
-    if (fs.readFileSync(target).equals(bytes)) return target;
+    if (fs.readFileSync(target).equals(bytes)) return { target };
     if (!force) throw new Error(`Skill already differs at ${target}; use --force to replace it explicitly`);
   }
+  return { directory, target, bytes };
+}
+
+export function installSkill(client, { force = false, home, env } = {}) {
+  const { directory, target, bytes } = prepareSkill(client, { force, home, env });
+  if (!bytes) return target;
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const temporary = path.join(directory, `.SKILL.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(temporary, bytes, { flag: 'wx', mode: 0o600 });
@@ -104,6 +110,8 @@ export function run(args) {
   if (command === 'setup') {
     if (options.client && options.client !== 'codex') throw new Error('setup currently supports Codex; use config and install-skill for other clients');
     const entry = config(options.server).mcpServers['romimail-ops'];
+    // Check for local conflicts before changing the client's MCP registration.
+    prepareSkill('codex', options);
     const status = execute('codex', ['mcp', 'add', 'romimail-ops', '--', entry.command, ...entry.args]);
     if (status !== 0) return status;
     console.log(`Skill installed: ${installSkill('codex', options)}`);
@@ -113,7 +121,8 @@ export function run(args) {
   throw new Error(`Unknown command: ${command}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (import.meta.main ?? (process.argv[1] && fs.existsSync(process.argv[1]) &&
+    import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href)) {
   try { process.exitCode = run(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

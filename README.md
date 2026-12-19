@@ -1,23 +1,17 @@
-# RomiMail operator MCP
+# RomiMail operator client
 
-This directory owns the Go MCP client and its npm distribution. The agent Skill is maintained at `.agents/skills/romimail-ops/SKILL.md` in the private workspace and exported as `skills/romimail-ops/SKILL.md` in the public repository.
-
-The [published v0.1.0 assets](https://github.com/Enterprise-Self-Hosted-Mail/romimail-ops/releases/tag/v0.1.0) include the npm tarball, standalone Skill ZIP and checksums. Package contents exclude deployment data and credentials. Public npm metadata includes the publisher account and account email; GitHub also exposes commit attribution. This is not an anonymous release. See the [audited release contents](https://github.com/Enterprise-Self-Hosted-Mail/mail-server-releases/blob/main/docs/RELEASE-CONTENTS.md).
-
-The public repository contains only this operator client, npm command wrapper, Skill, tests and release tooling. It does not contain the private RomiMail server, deployment data, credentials or source Git history.
-
-## Install
+Use RomiMail from Codex or another MCP client. The CLI starts a local stdio process and connects it to your own server. You need Node.js 20 or later and the Codex CLI for the following setup.
 
 ```sh
-npm install -g romimail-ops
+npm install -g romimail-ops@latest
 romimail-ops setup --server https://mail.example.com
 ```
 
-Use your own server origin. This registers a version-pinned stdio MCP with Codex and installs the Skill. `romimail-ops install-skill --client codex` or `--client claude` installs only the Skill; `romimail-ops config --server HTTPS_ORIGIN` prints configuration for other MCP clients. See [npm usage](npm/README.md) for authorization, operating system requirements and upgrade instructions.
+Replace the example with your HTTPS origin and restart Codex. On the first protected request, use your browser to review the server and grant the required permissions. For other clients, run `romimail-ops config --server https://mail.example.com`. See the [installation guide](npm/README.md) for supported platforms, OS credential storage, Skill installation and upgrades.
 
-## Build and publish
+## Build from source
 
-Use the Go version declared in go.mod and Node.js 22.14 or newer for publishing. Create the tarball on Linux/macOS or WSL so its Unix binaries retain executable permission. Windows can publish the completed tarball:
+Use the Go version in [go.mod](go.mod) and Node.js 24 on Linux, macOS or WSL to preserve executable permissions in the package.
 
 ```sh
 go test ./...
@@ -28,10 +22,6 @@ npm test
 npm pack
 ```
 
-Build creates six binaries and a SHA-256 manifest, and copies the canonical Skill into the npm payload. `npm pack` verifies every binary and the Skill before creating the archive. Runtime installation has no lifecycle download or compilation step.
+The build cross-compiles six client binaries, records their SHA-256 checksums and bundles the operator Skill. Packaging verifies all six binaries and the Skill. Cross-compilation alone does not verify runtime behavior on each platform.
 
-The public repository's `publish.yml` workflow builds/tests on version tags, publishes the npm package through npm trusted publishing, and attaches the npm tarball, standalone Skill ZIP and checksums to the matching GitHub Release. Configure npm's trusted publisher for owner `Enterprise-Self-Hosted-Mail`, repository `romimail-ops`, workflow `publish.yml`, with publish permission. No long-lived npm token needs to be copied into GitHub.
-
-In the private server workspace, `scripts/enterprise/export-ops.mjs` exports an explicit client-only file allowlist. The `publish-ops.yml` workflow syncs these files to the public repository when the client or Skill changes on main, using the private repository secret `OPS_PUBLIC_TOKEN` (or the existing `RELEASE_TOKEN` when permitted). Scope it to this public repository with Contents and Workflows read/write access. It creates the package version tag once the initial npm publication is available. Bump npm/package.json and keep its lockfile in sync for the next public release; private server source and Git history are never mirrored.
-
-Windows runtime tests run separately. Linux and Windows are tested locally during publication; macOS/ARM64 binaries are cross-compiled and need their own real-machine runtime acceptance.
+The public repository contains the client source, wrapper, Skill, tests and publishing workflow. The server, deployment configuration, credentials and mailbox data are excluded. Version tags trigger npm trusted publishing. Package metadata and Git history may expose the publisher identity. See [package metadata](npm/package.json) for licensing.
