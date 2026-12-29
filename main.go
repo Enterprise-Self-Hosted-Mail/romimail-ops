@@ -7,16 +7,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type api struct {
-	base, token string
-	client      *http.Client
-	login       *login
+	base   string
+	client *http.Client
+	login  *login
 }
 type empty struct{}
 type delivery struct {
@@ -29,7 +31,7 @@ type window struct {
 }
 type object = map[string]any
 
-var version = "0.1.0"
+var version = "0.1.2"
 
 func add[T any](s *mcp.Server, name, desc string, f func(context.Context, T) (object, error)) {
 	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *mcp.CallToolRequest, in T) (*mcp.CallToolResult, object, error) {
@@ -92,13 +94,16 @@ func main() {
 		return
 	}
 	u, err := url.Parse(os.Getenv("ROMIMAIL_BASE_URL"))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 		fmt.Fprintln(os.Stderr, "ROMIMAIL_BASE_URL must be an HTTPS origin")
 		os.Exit(2)
 	}
-	a := api{"https://" + u.Host, "", operatorClient(http.DefaultTransport), nil}
+	a := api{base: "https://" + u.Host, client: operatorClient(http.DefaultTransport)}
 	a.login = &login{origin: a.base, client: a.client, openBrowser: openBrowser}
-	if err := server(a).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer a.client.CloseIdleConnections()
+	if err := server(a).Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

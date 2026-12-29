@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -71,11 +70,11 @@ func (l *login) post(ctx context.Context, path string, form url.Values) (oauthRe
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r, err := l.client.Do(req)
 	if err != nil {
-		return oauthReply{}, errors.New("RomiMail authorization connection failed")
+		return oauthReply{}, connectionError(ctx, err, "authorization")
 	}
 	defer r.Body.Close()
 	var result oauthReply
-	if err := json.NewDecoder(io.LimitReader(r.Body, 32768)).Decode(&result); err != nil {
+	if err := decodeJSON(r, 32768, &result); err != nil {
 		return result, fmt.Errorf("invalid authorization response (HTTP %d)", r.StatusCode)
 	}
 	if r.StatusCode != 200 && result.Error == "" {
@@ -111,7 +110,9 @@ func (l *login) withStore(ctx context.Context, fn func(*session) error) error {
 		return err
 	}
 	lock := flock.New(filepath.Join(dir, fmt.Sprintf("%x.lock", sha256.Sum256([]byte(l.origin)))))
-	ok, err := lock.TryLockContext(ctx, 100*time.Millisecond)
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ok, err := lock.TryLockContext(wait, 100*time.Millisecond)
 	if err != nil {
 		return err
 	}
@@ -156,7 +157,7 @@ func (l *login) token(ctx context.Context, path string) (string, error) {
 		if !permits(s.Scope, needed) {
 			return nil
 		}
-		if s.Expires > time.Now().Unix()+15 {
+		if s.Expires > time.Now().Unix()+15 && strings.HasPrefix(s.Access, "rmcp.") {
 			access = s.Access
 			return nil
 		}
@@ -169,7 +170,7 @@ func (l *login) token(ctx context.Context, path string) (string, error) {
 			return nil
 		}
 		if r.Error != "" {
-			return fmt.Errorf("refresh failed: %s", r.Error)
+			return errors.New("RomiMail authorization refresh was rejected")
 		}
 		next, err := credential(r)
 		if err != nil {
@@ -226,7 +227,7 @@ func (l *login) device(ctx context.Context) (*deviceLogin, error) {
 	}
 	r, err := l.post(ctx, "/auth/device", url.Values{"scope": {"romimail.identity.tenant romimail.identity.actions romimail.health.status romimail.health.timing romimail.delivery.summary romimail.delivery.recipients romimail.delivery.evidence romimail.metrics.counts romimail.metrics.latency romimail.metrics.quality romimail.alerts.worker romimail.alerts.counts romimail.alerts.transport"}})
 	if err == nil && (r.Error != "" || r.Code == "" || r.Device == "" || r.Expires <= 0) {
-		err = fmt.Errorf("RomiMail device login unavailable (%s)", r.Error)
+		err = errors.New("RomiMail device login unavailable")
 	}
 	l.mu.Lock()
 	close(l.starting)
@@ -287,7 +288,7 @@ func (l *login) poll(device oauthReply, flow *deviceLogin) {
 			flow.session = s
 			return
 		default:
-			failure = fmt.Errorf("device authorization: %s", r.Error)
+			failure = errors.New("RomiMail device authorization denied or expired")
 			return
 		}
 	}

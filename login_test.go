@@ -234,3 +234,21 @@ func TestDeviceConsentAndRefresh(t *testing.T) {
 		t.Fatal("missing incremental authorization")
 	}
 }
+
+func authenticatedAPI(t testing.TB, origin string, client *http.Client) api {
+	t.Helper()
+	keyring.MockInit()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	l := &login{origin: origin, client: client}
+	if err := l.withStore(t.Context(), func(s *session) error {
+		s.Access = "rmcp.test"
+		s.Expires = time.Now().Add(time.Hour).Unix()
+		for _, scope := range scopesByPath {
+			s.Scope += " " + scope
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return api{base: origin, client: client, login: l}
+}

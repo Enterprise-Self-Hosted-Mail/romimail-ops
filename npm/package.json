@@ -1,6 +1,6 @@
 {
   "name": "romimail-ops",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "RomiMail MCP operator tools and agent skill installer",
   "type": "module",
   "bin": { "romimail-ops": "bin/romimail-ops.mjs" },
@@ -8,12 +8,13 @@
   "license": "UNLICENSED",
   "repository": { "type": "git", "url": "git+https://github.com/Enterprise-Self-Hosted-Mail/romimail-ops.git", "directory": "npm" },
   "homepage": "https://github.com/Enterprise-Self-Hosted-Mail/romimail-ops#readme",
-  "files": ["bin/", "native/", "skills/", "README.md"],
+  "files": ["bin/", "native/linux-x64/romimail-ops", "native/linux-arm64/romimail-ops", "native/manifest.json", "skills/", "README.md"],
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "prepack": "node scripts/verify-package.mjs"
   },
-  "dependencies": { "cross-spawn": "7.0.6" },
+  "os": ["linux"],
+  "cpu": ["x64", "arm64"],
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
 }

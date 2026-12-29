@@ -26,6 +26,34 @@ func (r apiResponse) succeeded(status int) bool {
 		string(r.Data.Code) == "null" && r.Data.Result != nil
 }
 
+// Enforce the decoded size even for chunked or transparently compressed replies.
+// Reject trailing data and preserve queue IDs and counters without float rounding.
+func decodeJSON(resp *http.Response, limit int64, value any) error {
+	if resp.ContentLength > limit {
+		return errors.New("response exceeds size limit")
+	}
+	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	dec := json.NewDecoder(body)
+	dec.UseNumber()
+	if err := dec.Decode(value); err != nil {
+		return err
+	}
+	if dec.Decode(new(json.RawMessage)) != io.EOF || body.N == 0 {
+		return errors.New("invalid or oversized JSON response")
+	}
+	return nil
+}
+
+func connectionError(ctx context.Context, err error, operation string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("RomiMail %s timed out", operation)
+	}
+	return fmt.Errorf("RomiMail %s connection failed", operation)
+}
+
 func (a api) get(ctx context.Context, path string, q url.Values, public bool) (object, error) {
 	target := a.base + path
 	if len(q) > 0 {
@@ -34,7 +62,7 @@ func (a api) get(ctx context.Context, path string, q url.Values, public bool) (o
 	requestCtx := ctx
 	var cancel context.CancelFunc
 	if public {
-		requestCtx, cancel = context.WithCancel(ctx)
+		requestCtx, cancel = context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 	}
 	req, err := http.NewRequestWithContext(requestCtx, "GET", target, nil)
@@ -42,18 +70,15 @@ func (a api) get(ctx context.Context, path string, q url.Values, public bool) (o
 		return nil, err
 	}
 	if !public {
-		token := a.token
-		if a.login != nil {
-			token, err = a.login.token(ctx, path)
-			if err != nil {
-				return nil, err
-			}
+		token, err := a.login.token(ctx, path)
+		if err != nil {
+			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return nil, errors.New("RomiMail connection failed")
+		return nil, connectionError(requestCtx, err, "API")
 	}
 	defer resp.Body.Close()
 	if public {
@@ -73,7 +98,7 @@ func (a api) get(ctx context.Context, path string, q url.Values, public bool) (o
 		}
 		return object{"httpStatus": resp.StatusCode, "ok": resp.StatusCode == 200}, nil
 	}
-	if resp.StatusCode == http.StatusUnauthorized && a.login != nil {
+	if resp.StatusCode == http.StatusUnauthorized {
 		// A revoked or expired access token must not survive until its cached TTL.
 		presented := req.Header.Get("Authorization")
 		if err := a.login.withStore(ctx, func(s *session) error {
@@ -89,9 +114,7 @@ func (a api) get(ctx context.Context, path string, q url.Values, public bool) (o
 		return nil, fmt.Errorf("RomiMail HTTP %d", resp.StatusCode)
 	}
 	var envelope apiResponse
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
-	dec.UseNumber()
-	if err := dec.Decode(&envelope); err != nil || !envelope.succeeded(resp.StatusCode) {
+	if err := decodeJSON(resp, 8<<20, &envelope); err != nil || !envelope.succeeded(resp.StatusCode) {
 		return nil, errors.New("invalid RomiMail response")
 	}
 	return envelope.Data.Result, nil

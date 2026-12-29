@@ -23,15 +23,28 @@ func (a api) health(ctx context.Context) object {
 			if err != nil {
 				value = object{"error": err.Error()}
 			} else if key == "primary" {
-				value = data["health"]
+				if primary, ok := data["health"].(object); ok && len(primary) > 0 {
+					value = primary
+				} else {
+					value = object{"error": "primary health data unavailable"}
+				}
 			}
 			results <- probeResult{key, value}
 		}()
 	}
 	result := object{}
 	for range healthProbes {
-		probe := <-results
-		result[probe.key] = probe.value
+		select {
+		case probe := <-results:
+			result[probe.key] = probe.value
+		case <-ctx.Done():
+			for _, key := range healthProbes {
+				if _, ok := result[key]; !ok {
+					result[key] = object{"error": ctx.Err().Error()}
+				}
+			}
+			return result
+		}
 	}
 	return result
 }

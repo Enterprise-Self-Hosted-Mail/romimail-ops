@@ -11,7 +11,7 @@ Replace the example with your HTTPS origin and restart Codex. On the first prote
 
 ## Build from source
 
-Use the Go version in [go.mod](go.mod) and Node.js 24 on Linux, macOS or WSL to preserve executable permissions in the package.
+Use the Go version in [go.mod](go.mod) and Node.js 24 on Linux or WSL to preserve executable permissions in the package.
 
 ```sh
 go test ./...
@@ -22,6 +22,6 @@ npm test
 npm pack
 ```
 
-The build cross-compiles six client binaries, records their SHA-256 checksums and bundles the operator Skill. Packaging verifies all six binaries and the Skill. Cross-compilation alone does not verify runtime behavior on each platform.
+The build builds Linux x64 and ARM64 clients, records their SHA-256 checksums and bundles the operator Skill. Packaging verifies both binaries and the Skill. Cross-compilation alone does not verify runtime behavior on each platform.
 
 The public repository contains the client source, wrapper, Skill, tests and publishing workflow. The server, deployment configuration, credentials and mailbox data are excluded. Version tags trigger npm trusted publishing. Package metadata and Git history may expose the publisher identity. See [package metadata](npm/package.json) for licensing.

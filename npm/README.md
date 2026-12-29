@@ -1,6 +1,6 @@
 # RomiMail MCP and Skill
 
-Connect an MCP client to a RomiMail server. You need Node.js 20 or later, a browser and access to your server over HTTPS. The package includes the native client for Windows, Linux and macOS on x64 and ARM64, plus the operator Skill. No Go installation is required.
+Connect an MCP client to a RomiMail server. You need Node.js 20 or later, a browser and access to your server over HTTPS. The package includes the native client for Linux on x64 and ARM64, plus the operator Skill. No Go installation is required.
 
 ## Connect Codex
 
@@ -36,7 +36,7 @@ Generate configuration to copy into their settings:
 romimail-ops config --server https://mail.example.com
 ```
 
-For a direct stdio launch use `romimail-ops mcp --server HTTPS_ORIGIN`. Diagnostics go to stderr; stdout belongs to the MCP protocol. Browser authorization uses the native operating system credential store. Linux needs a working Secret Service/session D-Bus and browser launcher. macOS uses its keychain and `open`. Windows uses Credential Manager and the default browser.
+For a direct stdio launch use `romimail-ops mcp --server HTTPS_ORIGIN`. Diagnostics go to stderr; stdout belongs to the MCP protocol. Browser authorization uses the native operating system credential store. Linux needs a working Secret Service/session D-Bus and browser launcher.
 
 ## Upgrade
 

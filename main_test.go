@@ -27,7 +27,7 @@ func TestOperatorTools(t *testing.T) {
 			}
 		case "/api/v1/mcp/health":
 			status := healthStatus.Load()
-			if r.Header.Get("Authorization") != "Bearer test" {
+			if r.Header.Get("Authorization") != "Bearer rmcp.test" {
 				t.Error("missing credential")
 			}
 			if status == "forbidden" {
@@ -59,7 +59,7 @@ func TestOperatorTools(t *testing.T) {
 	defer upstream.Close()
 	ctx := context.Background()
 	a, b := mcp.NewInMemoryTransports()
-	ss, err := server(api{upstream.URL, "test", upstream.Client(), nil}).Connect(ctx, a, nil)
+	ss, err := server(authenticatedAPI(t, upstream.URL, upstream.Client())).Connect(ctx, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

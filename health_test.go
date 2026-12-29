@@ -43,7 +43,7 @@ func TestHealthReusesAllThreeConnections(t *testing.T) {
 	defer upstream.Close()
 	client := operatorClient(upstream.Client().Transport)
 	defer client.CloseIdleConnections()
-	a := api{base: upstream.URL, client: client, token: "test"}
+	a := authenticatedAPI(t, upstream.URL, client)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	checkProbeResult(t, a.health(ctx))
@@ -88,7 +88,8 @@ func checkConcurrentProbes(t *testing.T, cancelAfterStart bool) {
 	ctx, cancel := context.WithCancel(deadline)
 	defer cancel()
 	result := make(chan object, 1)
-	go func() { result <- (api{base: upstream.URL, client: upstream.Client()}).health(ctx) }()
+	a := authenticatedAPI(t, upstream.URL, upstream.Client())
+	go func() { result <- a.health(ctx) }()
 	paths := map[string]bool{}
 	for range 3 {
 		select {

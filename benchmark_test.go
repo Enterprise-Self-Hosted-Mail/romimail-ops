@@ -37,7 +37,7 @@ func BenchmarkOperator(b *testing.B) {
 	defer upstream.Close()
 	client := operatorClient(upstream.Client().Transport)
 	defer client.CloseIdleConnections()
-	a := api{base: upstream.URL, client: client, token: "test"}
+	a := authenticatedAPI(b, upstream.URL, client)
 	ctx := context.Background()
 	left, right := mcp.NewInMemoryTransports()
 	ss, err := server(a).Connect(ctx, left, nil)

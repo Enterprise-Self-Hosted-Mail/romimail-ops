@@ -7,10 +7,10 @@ import { spawnSync } from 'node:child_process';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.dirname(root);
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const targets = [['windows','amd64','win32-x64'],['windows','arm64','win32-arm64'],['linux','amd64','linux-x64'],['linux','arm64','linux-arm64'],['darwin','amd64','darwin-x64'],['darwin','arm64','darwin-arm64']];
+const targets = [['linux','amd64','linux-x64'],['linux','arm64','linux-arm64']];
 const manifest = { version: pkg.version, sha256: {} };
 for (const [GOOS, GOARCH, name] of targets) {
-  const filename = `romimail-ops${GOOS === 'windows' ? '.exe' : ''}`;
+  const filename = 'romimail-ops';
   const destination = path.join(root, 'native', name, filename);
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   const result = spawnSync('go', ['build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-ldflags', `-s -w -X main.version=${pkg.version}`, '-o', destination, '.'], {

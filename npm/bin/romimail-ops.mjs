@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import spawn from 'cross-spawn';
+import { spawnSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-export const targets = ['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'];
+export const targets = ['linux-x64','linux-arm64'];
 
 export function origin(value) {
   let url;
@@ -21,16 +22,16 @@ export function origin(value) {
 
 export function parse(args) {
   const command = args.shift() ?? 'help';
-  const options = {};
-  while (args.length) {
-    const flag = args.shift();
-    if (flag === '--force') { options.force = true; continue; }
-    if (!['--server', '--client'].includes(flag) || !args.length || options[flag.slice(2)] !== undefined) {
-      throw new Error(`Unknown, repeated or incomplete option: ${flag}`);
-    }
-    options[flag.slice(2)] = args.shift();
+  const { values, tokens } = parseArgs({
+    args, tokens: true,
+    options: { force: { type: 'boolean' }, server: { type: 'string' }, client: { type: 'string' } },
+  });
+  const seen = new Set();
+  for (const token of tokens) {
+    if (token.kind !== 'option' || seen.has(token.name)) throw new Error('Unexpected or repeated option');
+    seen.add(token.name);
   }
-  return { command, options };
+  return { command, options: values };
 }
 
 export function config(server) {
@@ -77,18 +78,18 @@ export function installSkill(client, { force = false, home, env } = {}) {
 export function nativeBinary(platform = process.platform, arch = process.arch) {
   const target = `${platform}-${arch}`;
   if (!targets.includes(target)) throw new Error(`Unsupported platform: ${target}`);
-  const name = `romimail-ops${platform === 'win32' ? '.exe' : ''}`;
+  const name = 'romimail-ops';
   const binary = path.join(root, 'native', target, name);
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'native', 'manifest.json'), 'utf8'));
   const relative = `${target}/${name}`;
   const actual = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
   if (manifest.version !== pkg.version || manifest.sha256[relative] !== actual) throw new Error('Bundled MCP binary failed its integrity check');
-  if (platform === process.platform && platform !== 'win32' && !(fs.statSync(binary).mode & 0o111)) fs.chmodSync(binary, 0o755);
+  if (platform === process.platform && !(fs.statSync(binary).mode & 0o111)) fs.chmodSync(binary, 0o755);
   return binary;
 }
 
 function execute(command, args, options = {}) {
-  const child = spawn.sync(command, args, { stdio: 'inherit', windowsHide: true, ...options });
+  const child = spawnSync(command, args, { stdio: 'inherit', ...options });
   if (child.error) throw new Error(`${command}: ${child.error.message}`);
   if (child.signal) throw new Error(`${command} stopped by ${child.signal}`);
   return child.status ?? 1;
